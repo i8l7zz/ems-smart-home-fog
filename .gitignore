@@ -1,0 +1,40 @@
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local runtime SQLite database (auto-generated on startup)
+data/ems_fog.db
+data/*.db
+
+# Raw Kaggle REFIT datasets (>300 MB each — exceeds GitHub 100 MB limit)
+# Lightweight 1-minute 24h extracts (house_1_24h.csv & house_2_24h.csv) ARE tracked.
+data/House_[0-9].csv
+data/House_[0-9][0-9].csv
+!data/house_*_24h.csv
+
+# Local packaging & university-internal deliverables (kept private locally)
+*.zip
+docs/export/
+docs/*.docx
+docs/*.pdf
+docs/*.pptx
+docs/GP2_Final_Report_PSAU.md
+docs/TEAM_GUIDE_AR.md
+
+# Internal slide-generation scripts
+scripts/build_presentation.py
+scripts/build_simple_presentation.py
+scripts/generate_slide_assets.py
+scripts/generate_simple_slide_assets.py
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

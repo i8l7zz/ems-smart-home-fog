@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FogEMS — Smart Home Energy Management Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <!-- Top Utility Header -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <svg class="brand-mark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-name">FogEMS</span>
+      </div>
+      <span class="divider-v" aria-hidden="true"></span>
+      <label class="select-wrap" for="houseSelect">
+        <span class="sr-only">Select REFIT House</span>
+        <select id="houseSelect" class="control-select" title="Switch REFIT residential dataset">
+          <option value="house_1">REFIT House 1</option>
+          <option value="house_2">REFIT House 2</option>
+        </select>
+      </label>
+      <span id="datasetBadge" class="meta-tag" title="Active dataset source">Loading...</span>
+    </div>
+
+    <nav class="topbar-nav" aria-label="Dashboard views">
+      <button id="tabLive" class="nav-tab is-active" type="button" aria-pressed="true">Live Monitor</button>
+      <button id="tabBenchmark" class="nav-tab" type="button" aria-pressed="false">24-Hour Benchmark</button>
+    </nav>
+
+    <div class="topbar-right">
+      <div class="segmented" role="group" aria-label="Execution architecture mode">
+        <button id="modeFogBtn" class="seg-btn is-active" type="button" aria-pressed="true">Fog Node</button>
+        <button id="modeCloudBtn" class="seg-btn" type="button" aria-pressed="false">Cloud-Only</button>
+      </div>
+
+      <button id="outageBtn" class="outage-btn" type="button" aria-pressed="false" title="Toggle simulated WAN internet connectivity">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="outageLabel">Internet Online</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Offline Alert Banner (only visible when WAN is simulated offline) -->
+  <div id="outageBanner" class="outage-banner" hidden role="status" aria-live="polite">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+      <line x1="12" y1="9" x2="12" y2="13"/>
+      <line x1="12" y1="17" x2="12.01" y2="17"/>
+    </svg>
+    <span id="outageBannerText">WAN Internet Offline — Fog Node continues autonomous local protection.</span>
+  </div>
+
+  <!-- VIEW 1: LIVE TELEMETRY & CONTROL -->
+  <main id="viewLive" class="workspace">
+    <!-- Unified SCADA-style Telemetry Readout Strip -->
+    <section class="telemetry-strip" aria-label="Live telemetry metrics">
+      <div class="meter-cell">
+        <span class="meter-label">Managed Load</span>
+        <div class="meter-value-row">
+          <span id="valManagedW" class="meter-value">0</span>
+          <span class="meter-unit">W</span>
+          <span id="valBaselineDiff" class="meter-delta">Baseline 0 W</span>
+        </div>
+      </div>
+
+      <div class="meter-cell">
+        <span class="meter-label">Response Latency</span>
+        <div class="meter-value-row">
+          <span id="valLatencyMs" class="meter-value">0.0</span>
+          <span class="meter-unit">ms</span>
+          <span id="valModeNote" class="meter-delta">Local LAN</span>
+        </div>
+      </div>
+
+      <div class="meter-cell">
+        <span class="meter-label">WAN Traffic &amp; Privacy</span>
+        <div class="meter-value-row">
+          <span id="valWanKb" class="meter-value">0.00</span>
+          <span class="meter-unit">KB</span>
+          <span id="valPrivacyNote" class="meter-delta">Aggregated Only</span>
+        </div>
+      </div>
+
+      <div class="meter-cell">
+        <span class="meter-label">Time &amp; ToU Tariff</span>
+        <div class="meter-value-row">
+          <span id="valSimClock" class="meter-value">--:--</span>
+          <span id="valTariffBadge" class="tariff-tag">Off-Peak</span>
+          <span id="valTariffRate" class="meter-delta">0.18 SAR/kWh</span>
+        </div>
+      </div>
+
+      <div class="meter-cell">
+        <span class="meter-label">EMS Protection</span>
+        <div class="meter-value-row">
+          <span id="valEmsState" class="state-pill state-ok">ACTIVE</span>
+          <span id="valSavedKwh" class="meter-delta">Saved 0.000 kWh</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main 2-Column Operational Grid -->
+    <div class="ops-grid">
+      <!-- Left Column: Power Chart + Replay Controls + Decision Log -->
+      <div class="ops-primary">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h1 class="panel-title">Power Demand — Baseline vs. Managed</h1>
+              <p class="panel-sub">Real-time replay with Persistence Check (2 ticks) and Hysteresis Band (<span id="lblLowerThresh">2500</span>–<span id="lblUpperThresh">3000</span> W)</p>
+            </div>
+            <div class="legend-inline">
+              <span class="legend-item"><span class="swatch swatch-baseline"></span>REFIT Baseline</span>
+              <span class="legend-item"><span class="swatch swatch-managed"></span>Managed Load</span>
+              <span class="legend-item"><span class="swatch swatch-limit"></span>Peak Limit</span>
+            </div>
+          </div>
+
+          <div class="chart-box chart-box-live">
+            <canvas id="livePowerChart" aria-label="Live power demand line chart"></canvas>
+          </div>
+
+          <!-- Inline Replay & Threshold Controls -->
+          <div class="control-bar">
+            <div class="control-group">
+              <button id="playPauseBtn" class="btn btn-primary" type="button">
+                <svg id="playIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6,4 20,12 6,20"/></svg>
+                <span id="playPauseLabel">Play</span>
+              </button>
+              <button id="stepBtn" class="btn" type="button" title="Advance 1 minute">Step +1m</button>
+              <div class="speed-group" role="group" aria-label="Replay speed">
+                <button class="speed-btn is-active" data-speed="1" type="button">1x</button>
+                <button class="speed-btn" data-speed="5" type="button">5x</button>
+                <button class="speed-btn" data-speed="15" type="button">15x</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <span class="ctrl-label">Jump:</span>
+              <button class="btn btn-sm jump-btn" data-jump="peak" type="button">Peak Hour</button>
+              <button class="btn btn-sm jump-btn" data-jump="morning" type="button">07:00</button>
+              <button class="btn btn-sm jump-btn" data-jump="evening" type="button">19:00</button>
+              <button class="btn btn-sm jump-btn" data-jump="midnight" type="button">00:00</button>
+            </div>
+
+            <div class="control-group threshold-group">
+              <label for="thresholdSlider" class="ctrl-label">Limit: <strong id="thresholdVal" class="mono">3000 W</strong></label>
+              <input id="thresholdSlider" type="range" min="2000" max="5000" step="100" value="3000" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Control Decision Event Log -->
+        <section class="panel">
+          <div class="panel-header panel-header-tight">
+            <h2 class="panel-title">Control Decision Log</h2>
+            <button id="clearLogBtn" class="btn btn-sm" type="button">Clear</button>
+          </div>
+          <div id="eventLog" class="event-log" role="log" aria-live="polite">
+            <div class="log-empty">Start replay or press "Step +1m" to inspect Fog/Cloud control decisions.</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Per-Appliance Virtual Actuator Table -->
+      <aside class="panel ops-side">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Appliance Actuators</h2>
+            <p class="panel-sub">Critical loads are permanently protected from shedding.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Appliance</th>
+                <th>Priority</th>
+                <th class="num">Raw</th>
+                <th class="num">Now</th>
+                <th>State</th>
+                <th class="num">Cut</th>
+              </tr>
+            </thead>
+            <tbody id="applianceTableBody">
+              <tr><td colspan="6" class="empty-cell">Loading appliances...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- VIEW 2: 24-HOUR BENCHMARK (FOG VS CLOUD-ONLY) -->
+  <main id="viewBenchmark" class="workspace" hidden>
+    <section class="panel bench-controls">
+      <div class="bench-controls-row">
+        <div>
+          <h1 class="panel-title">24-Hour Controlled Benchmark — Fog Node vs. Cloud-Only</h1>
+          <p class="panel-sub">Runs all 1,440 minutes of the selected REFIT house with an identical EMS rule set and a simulated WAN outage window.</p>
+        </div>
+        <div class="bench-actions">
+          <label class="inline-field">
+            <span>Outage Window</span>
+            <select id="benchOutageSelect" class="control-select">
+              <option value="13-15" selected>13:00 – 15:00 (Peak 2h)</option>
+              <option value="12-16">12:00 – 16:00 (Peak 4h)</option>
+              <option value="19-21">19:00 – 21:00 (Evening 2h)</option>
+              <option value="0-0">No Outage (0h)</option>
+            </select>
+          </label>
+          <button id="runBenchmarkBtn" class="btn btn-primary" type="button">Run 24h Benchmark</button>
+          <button id="exportCsvBtn" class="btn" type="button">Export CSV</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary Advantages Strip -->
+    <section class="telemetry-strip" aria-label="Benchmark key advantages">
+      <div class="meter-cell">
+        <span class="meter-label">Latency Reduction (Fog)</span>
+        <div class="meter-value-row">
+          <span id="bmLatPct" class="meter-value accent-ok">--</span>
+          <span class="meter-unit">%</span>
+          <span id="bmLatDetail" class="meter-delta">Fog vs Cloud</span>
+        </div>
+      </div>
+      <div class="meter-cell">
+        <span class="meter-label">WAN Bandwidth Saved</span>
+        <div class="meter-value-row">
+          <span id="bmBwPct" class="meter-value accent-ok">--</span>
+          <span class="meter-unit">%</span>
+          <span id="bmBwDetail" class="meter-delta">Aggregated summaries</span>
+        </div>
+      </div>
+      <div class="meter-cell">
+        <span class="meter-label">Offline Availability</span>
+        <div class="meter-value-row">
+          <span id="bmOffFog" class="meter-value accent-ok">--</span>
+          <span class="meter-unit">%</span>
+          <span id="bmOffCloud" class="meter-delta">Cloud: --%</span>
+        </div>
+      </div>
+      <div class="meter-cell">
+        <span class="meter-label">Peak Load Shaved (Fog)</span>
+        <div class="meter-value-row">
+          <span id="bmPeakPct" class="meter-value">--</span>
+          <span class="meter-unit">%</span>
+          <span id="bmPeakDetail" class="meter-delta">vs Baseline</span>
+        </div>
+      </div>
+      <div class="meter-cell">
+        <span class="meter-label">Daily Cost Saved (Fog)</span>
+        <div class="meter-value-row">
+          <span id="bmCostPct" class="meter-value">--</span>
+          <span class="meter-unit">%</span>
+          <span id="bmCostDetail" class="meter-delta">SAR/day</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="bench-grid">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Hourly Peak Demand Profile (24h)</h2>
+            <p class="panel-sub">Notice how Cloud-Only reverts to unmanaged Baseline during the simulated WAN outage window.</p>
+          </div>
+        </div>
+        <div class="chart-box chart-box-bench">
+          <canvas id="benchHourlyChart" aria-label="24-hour hourly load comparison chart"></canvas>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Latency &amp; WAN Bandwidth Comparison</h2>
+            <p class="panel-sub">Fog executes locally in milliseconds and transmits periodic aggregated summaries.</p>
+          </div>
+        </div>
+        <div class="chart-box chart-box-bench">
+          <canvas id="benchMetricsChart" aria-label="Fog vs Cloud latency and bandwidth chart"></canvas>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">Quantitative Evaluation Table (Ready for Report Chapter 6)</h2>
+          <p id="benchMetaSub" class="panel-sub">Click "Run 24h Benchmark" to generate metrics.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Evaluation Metric</th>
+              <th class="num">Baseline (No EMS)</th>
+              <th class="num">Fog Node EMS</th>
+              <th class="num">Cloud-Only EMS</th>
+              <th>Fog Advantage</th>
+            </tr>
+          </thead>
+          <tbody id="benchTableBody">
+            <tr><td colspan="5" class="empty-cell">Loading benchmark...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
